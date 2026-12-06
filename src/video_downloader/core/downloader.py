@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import shutil
 import tempfile
@@ -8,7 +9,7 @@ import time
 from collections import deque
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QProcess, QTimer, Signal
+from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
 from video_downloader import paths
 from video_downloader.core.filename import sanitize_filename, unique_path
@@ -49,6 +50,15 @@ VIDEO_FORMATS = {
 }
 
 
+AUDIO_BITRATE_MAP = {
+    "best": "0",
+    "320k": "320K",
+    "256k": "256K",
+    "192k": "192K",
+    "128k": "128K",
+}
+
+
 class DownloadJob(QObject):
     STATE_QUEUED = "Queued"
     STATE_DOWNLOADING = "Downloading"
@@ -75,7 +85,16 @@ class DownloadJob(QObject):
         audio_quality: str = "best",
         audio_only: bool = False,
         cookies_file: str = "",
+        browser_cookies: str = "",
         hardware: HardwareCapabilities | None = None,
+        include_playlists: bool = False,
+        concurrent_fragments: int = 4,
+        sponsorblock: bool = False,
+        subtitles: bool = False,
+        subtitle_langs: str = "en",
+        embed_metadata: bool = True,
+        embed_thumbnail: bool = False,
+        js_runtime_dir: Path | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -87,7 +106,18 @@ class DownloadJob(QObject):
         self.audio_quality = audio_quality
         self.audio_only = audio_only
         self.cookies_file = cookies_file
+        self.browser_cookies = browser_cookies
         self.hardware = hardware or CPU_FALLBACK
+        self.include_playlists = include_playlists
+        self.concurrent_fragments = concurrent_fragments
+        self.sponsorblock = sponsorblock
+        self.subtitles = subtitles
+        self.subtitle_langs = subtitle_langs
+        self.embed_metadata = embed_metadata
+        self.embed_thumbnail = embed_thumbnail
+        # Directory containing a (managed) Deno executable, added to the
+        # yt-dlp process PATH so its EJS challenge solver can find it.
+        self.js_runtime_dir = Path(js_runtime_dir) if js_runtime_dir else None
 
         self._temp_dir: Path | None = None
         self._downloaded_file: Path | None = None
@@ -133,6 +163,9 @@ class DownloadJob(QObject):
         proc.setProgram(str(self.yt_dlp))
         proc.setArguments(self._ytdlp_args())
         proc.setProcessChannelMode(QProcess.MergedChannels)
+        env = self._process_env()
+        if env is not None:
+            proc.setProcessEnvironment(env)
         proc.readyReadStandardOutput.connect(self._on_ytdlp_output)
         proc.finished.connect(self._on_ytdlp_finished)
         proc.errorOccurred.connect(self._on_ytdlp_error)
@@ -140,6 +173,22 @@ class DownloadJob(QObject):
         log.info("yt-dlp argv: %s", proc.arguments())
         proc.start()
         self._stall_timer.start()
+
+    def _process_env(self) -> QProcessEnvironment | None:
+        """Environment for the yt-dlp process, with managed Deno on PATH."""
+        if self.js_runtime_dir is None:
+            return None
+        env = QProcessEnvironment.systemEnvironment()
+        # Find the existing PATH entry case-insensitively (Windows uses "Path").
+        path_key = "PATH"
+        for key in env.keys():
+            if key.upper() == "PATH":
+                path_key = key
+                break
+        existing = env.value(path_key)
+        env.insert(path_key, f"{self.js_runtime_dir}{os.pathsep}{existing}" if existing
+                   else str(self.js_runtime_dir))
+        return env
 
     def cancel(self) -> None:
         self._cancelled = True
@@ -170,7 +219,6 @@ class DownloadJob(QObject):
             "--progress-template", progress_template,
             "-o", out_template,
             "--ffmpeg-location", str(self.ffmpeg),
-            "--no-playlist",
             "--verbose",
             # --- network resilience -------------------------------------------
             "--socket-timeout", "15",
@@ -183,12 +231,37 @@ class DownloadJob(QObject):
             "--buffer-size", "16K",
             "--continue",
             "--no-abort-on-error",
+            # --- speed ---------------------------------------------------------
+            "--concurrent-fragments", str(max(1, min(16, self.concurrent_fragments))),
         ]
+        if not self.include_playlists:
+            args.append("--no-playlist")
+
+        # --- sign-in (explicit file wins over browser cookies) --------------
         if self.cookies_file and Path(self.cookies_file).exists():
             args += ["--cookies", self.cookies_file]
+        elif self.browser_cookies:
+            args += ["--cookies-from-browser", self.browser_cookies]
+
+        # --- content enrichment ----------------------------------------------
+        if self.embed_metadata:
+            args.append("--embed-metadata")
+        if self.embed_thumbnail:
+            args.append("--embed-thumbnail")
+        if self.sponsorblock:
+            args += ["--sponsorblock-remove", "sponsor,selfpromo"]
+        if self.subtitles and not self.audio_only and self.subtitle_langs.strip():
+            args += [
+                "--write-subs",
+                "--sub-langs", self.subtitle_langs.strip(),
+                "--embed-subs",
+            ]
 
         if self.audio_only:
             args += ["-f", "bestaudio/best", "-x", "--audio-format", "m4a"]
+            # --audio-quality accepts a bitrate cap like 320K, or 0 = best.
+            cap = AUDIO_BITRATE_MAP.get(self.audio_quality, "0")
+            args += ["--audio-quality", cap]
         else:
             args += [
                 "-f", VIDEO_FORMATS.get(self.video_quality, VIDEO_FORMATS["best"]),
@@ -559,6 +632,12 @@ class DownloadJob(QObject):
                 f"video_quality: {self.video_quality}\n"
                 f"audio_only: {self.audio_only}\n"
                 f"cookies: {self.cookies_file or '(none)'}\n"
+                f"browser_cookies: {self.browser_cookies or '(none)'}\n"
+                f"playlists: {self.include_playlists}\n"
+                f"sponsorblock: {self.sponsorblock}\n"
+                f"subtitles: {self.subtitles} ({self.subtitle_langs})\n"
+                f"embed_metadata: {self.embed_metadata}\n"
+                f"embed_thumbnail: {self.embed_thumbnail}\n"
                 f"hardware_encoder: {self.hardware.encoder or 'libx264'}\n"
                 f"hardware_decoder: {self.hardware.decoder or '(cpu)'}\n"
                 f"\n----- yt-dlp output -----\n",

@@ -41,7 +41,8 @@ def config_file() -> Path:
 
 
 def default_download_dir() -> Path:
-    p = Path(user_downloads_dir()) / "VideoDownloader"
+    """Downloads land directly in the user's system Downloads folder."""
+    p = Path(user_downloads_dir())
     p.mkdir(parents=True, exist_ok=True)
     return p
 

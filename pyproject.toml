@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "video-downloader"
-version = "1.0.0"
+version = "2.0.0"
 description = "Cross-platform video downloader powered by yt-dlp and ffmpeg."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
-authors = [{ name = "Th3-A6add0n", email = "th3-a6add0n@users.noreply.github.com" }]
+authors = [{ name = "Th3-A6add0n" }]
 dependencies = [
     "PySide6>=6.7",
     "platformdirs>=4.2",
@@ -35,10 +35,9 @@ where = ["src"]
 [tool.briefcase]
 project_name = "Video Downloader"
 bundle = "org.videodownloader"
-version = "1.0.0"
+version = "2.0.0"
 url = "https://github.com/Th3-A6add0n/video_downloader"
 author = "Th3-A6add0n"
-author_email = "th3-a6add0n@users.noreply.github.com"
 
 [tool.setuptools.package-data]
 "video_downloader.resources" = ["*.png", "*.ico", "*.icns"]

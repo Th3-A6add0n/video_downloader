@@ -7,6 +7,18 @@ from pathlib import Path
 
 from video_downloader import paths
 
+BROWSER_COOKIES = [
+    "",            # disabled
+    "firefox",
+    "chrome",
+    "chromium",
+    "edge",
+    "brave",
+    "opera",
+    "vivaldi",
+    "safari",
+]
+
 
 @dataclass
 class Config:
@@ -18,6 +30,20 @@ class Config:
     audio_only: bool = False
     cookies_file: str = ""
     last_binary_check: float = 0.0
+    # --- download behaviour ------------------------------------------------
+    use_system_binaries: bool = True       # prefer yt-dlp/ffmpeg already on PATH
+    concurrent_downloads: int = 2          # max jobs running at once (1-6)
+    concurrent_fragments: int = 4          # yt-dlp -N (parallel fragment downloads)
+    include_playlists: bool = False        # expand playlist URLs vs single video
+    use_hardware: bool = True             # prefer hardware encoder when available
+    # --- post-processing --------------------------------------------------
+    embed_metadata: bool = True            # --embed-metadata
+    embed_thumbnail: bool = False          # --embed-thumbnail
+    download_subtitles: bool = False       # --write-subs + --embed-subs
+    subtitle_langs: str = "en"
+    sponsorblock: bool = False             # remove sponsor/self-promo segments
+    # --- sign-in ----------------------------------------------------------
+    browser_cookies: str = ""              # yt-dlp --cookies-from-browser target
 
     def resolved_download_dir(self) -> Path:
         if self.download_dir:

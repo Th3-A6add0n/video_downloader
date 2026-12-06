@@ -80,11 +80,15 @@ _PLATFORM_PREFERENCE: dict[str, list[tuple[str, str]]] = {
 }
 
 
-def detect(ffmpeg: Path) -> HardwareCapabilities:
+def detect(ffmpeg: Path, *, use_hardware: bool = True) -> HardwareCapabilities:
     """
     Probe `ffmpeg` for hardware encoders, smoke-test each candidate, and
-    return the best one available. Falls back to CPU if none work.
+    return the best one available. Falls back to CPU if none work or if
+    `use_hardware` is False.
     """
+    if not use_hardware:
+        log.info("Hardware encoding disabled by user settings; using CPU (libx264).")
+        return CPU_FALLBACK
     try:
         encoder_list = _run(ffmpeg, ["-hide_banner", "-encoders"])
     except Exception as exc:  # noqa: BLE001

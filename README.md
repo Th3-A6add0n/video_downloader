@@ -6,8 +6,8 @@ backend and [ffmpeg](https://ffmpeg.org/) for conversion to NLE-friendly
 H.264/AAC in an MP4 container.
 
 Runs on **Windows**, **macOS**, and **Linux**. Distributed as a self-provisioning
-app — `yt-dlp` and `ffmpeg` are fetched from upstream on first launch and kept
-up to date automatically.
+app — `yt-dlp`, `ffmpeg`, and (when needed) the `deno` JavaScript runtime are
+fetched from upstream on first launch and kept up to date automatically.
 
 Licensed under **GPLv3**.
 
@@ -15,15 +15,30 @@ Licensed under **GPLv3**.
 
 ## Features
 
-- Download single URLs, multiple URLs, or whole playlists.
-- Best-quality default, or pick resolution / audio quality manually.
-- Audio-only mode.
-- Automatic conversion to H.264 + AAC MP4 (`+faststart`) for editing software.
-- Per-download progress with cancel.
-- Light and dark themes.
+- Download single URLs, multiple URLs, or whole playlists (optional).
+- Drag & drop links, one-click paste, `Ctrl+Enter` to start.
+- Everything you need on the main screen: video quality, audio quality,
+  **audio-only** toggle, and output folder — no digging through settings.
+- Parallel downloads with a configurable concurrency limit, plus parallel
+  fragment connections per download (`--concurrent-fragments`) for speed.
+- Best-quality default, or pick resolution / audio bitrate manually.
+- Automatic conversion to H.264 + AAC MP4 (`+faststart`) for editing software,
+  with GPU acceleration (NVENC / QSV / AMF / VideoToolbox / VAAPI) when available.
+- Smart post-processing: stream-copy remux when possible, full transcode only
+  when needed.
+- Optional enrichment: embedded metadata, embedded thumbnail as cover art,
+  subtitle download & embedding.
+- SponsorBlock integration to cut sponsored / self-promo segments.
+- Per-download progress with cancel, retry, and one-click open file/folder.
+- Modern light / dark theme with a one-click toggle that follows your OS
+  preference on first launch.
 - Full keyboard navigation.
 - Unicode-safe filenames.
-- Self-updating `yt-dlp` and `ffmpeg` binaries.
+- Self-updating `yt-dlp` and `ffmpeg` binaries — or, if you already have
+  verified copies installed (winget, scoop, Chocolatey, Homebrew, pip/pipx,
+  snap, or plain PATH), the app uses those instead and skips the download.
+- Automatic **Deno** detection/provisioning so YouTube downloads get the
+  full format list.
 
 ## Requirements
 
@@ -41,9 +56,16 @@ Download the installer for your platform from the [Releases page](../../releases
 | macOS    | `.dmg` containing `.app` |
 | Linux    | `.flatpak` |
 
-On first launch the app downloads the platform-specific `yt-dlp` and `ffmpeg`
-binaries into your user data directory and verifies them. Nothing is installed
-system-wide.
+On first launch the app looks for `yt-dlp` and `ffmpeg` already installed on
+your system (PATH plus known package-manager locations such as winget, scoop,
+Chocolatey, Homebrew, pip/pipx and snap). Every candidate is verified by
+actually running `<binary> --version`, so broken shims are never used.
+
+If a verified system copy is found, it is used as-is. Otherwise the app
+downloads the platform-specific `yt-dlp` and `ffmpeg` binaries into your user
+data directory and verifies them (SHA-256 where upstream provides checksums).
+Nothing is ever installed system-wide. You can toggle this behavior in
+**Settings → Downloads**.
 
 ## Cookies and YouTube sign-in
 
@@ -51,10 +73,12 @@ YouTube sometimes requires a signed-in session for age-restricted or
 region-locked videos. The app supports two mechanisms:
 
 1. **Browser cookies** — the app can read cookies directly from your installed
-   browser. Select the browser in **Settings → Cookies**.
+   browser (`--cookies-from-browser`). Select the browser in
+   **Settings → Sign-in / cookies**.
 2. **`cookies.txt`** — export cookies from your browser using a
    [Netscape-format cookie exporter](https://github.com/kairi003/Get-cookies.txt-Locally)
-   and import the file via **Settings → Import cookies.txt**.
+   and import the file via **Settings → Sign-in / cookies → Import**. An
+   imported `cookies.txt` takes priority over browser cookies.
 
 The `cookies.txt` file is read locally and never uploaded anywhere.
 
@@ -62,14 +86,14 @@ The `cookies.txt` file is read locally and never uploaded anywhere.
 
 | What | Location |
 | ---- | -------- |
-| Downloads | `~/Downloads/VideoDownloader` (configurable) |
+| Downloads | `~/Downloads` (change it on the main screen) |
 | Config    | `<user data dir>/VideoDownloader/config.json` |
 | Binaries  | `<user data dir>/VideoDownloader/bin/` |
 | Logs      | `<user data dir>/VideoDownloader/logs/app.log` |
 
 `<user data dir>` is the standard per-OS location:
 
-- Windows: `%LOCALAPPDATA%\Th3 A6add0n\VideoDownloader`
+- Windows: `%LOCALAPPDATA%\Th3-A6add0n\VideoDownloader`
 - macOS: `~/Library/Application Support/VideoDownloader`
 - Linux: `~/.local/share/VideoDownloader`
 
@@ -139,6 +163,8 @@ The app bundles no third-party binaries. At runtime it downloads:
 
 - **yt-dlp** (Unlicense) — https://github.com/yt-dlp/yt-dlp
 - **FFmpeg** (GPL or LGPL depending on the build) — https://ffmpeg.org/legal.html
+- **Deno** (MIT) — https://github.com/denoland/deno — only when no system
+  Deno is present; used by yt-dlp to solve YouTube JS challenges
 
 The Windows and Linux FFmpeg builds used are BtbN's GPL builds. If you
 redistribute this app and rely on those builds, ensure your distribution

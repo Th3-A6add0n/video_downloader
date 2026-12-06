@@ -9,6 +9,21 @@ dist/
 venv/
 env/
 
+# Accidental local installs / build leftovers checked into src/
+src/*.dist-info/
+
+# Test & lint caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+coverage/
+htmlcov/
+.coverage
+
+# Logs & scratch
+*.log
+shot_*.png
+
 # Briefcase
 base/
 macOS/
@@ -28,3 +43,4 @@ linux/
 # OS
 .DS_Store
 Thumbs.db
+desktop.ini

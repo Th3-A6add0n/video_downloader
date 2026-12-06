@@ -15,10 +15,17 @@ from pathlib import Path
 
 from video_downloader import paths
 from video_downloader.core.sources import (
+    DenoResolver,
     EvermeetFfmpegResolver,
     ResolvedBinary,
     Resolver,
     default_resolvers,
+)
+from video_downloader.core.system_sources import (
+    SystemBinary,
+    find_ffmpeg,
+    find_js_runtime,
+    find_yt_dlp,
 )
 
 log = logging.getLogger(__name__)
@@ -110,9 +117,21 @@ def _chmod_executables(root: Path, executables: list[str]) -> None:
 # --------------------------------------------------------------------------- #
 
 class BinaryManager:
-    def __init__(self, resolvers: dict[str, Resolver] | None = None):
+    def __init__(
+        self,
+        resolvers: dict[str, Resolver] | None = None,
+        *,
+        prefer_system: bool = True,
+    ):
         self.resolvers = resolvers or default_resolvers()
+        # Deno is optional: setup must not fail if it cannot be provisioned.
+        # It lives outside `resolvers` so ensure_all()/check_for_updates()
+        # skip it, and ensure_js_runtime() handles it separately.
+        self.deno_resolver: Resolver = DenoResolver()
+        self.prefer_system = prefer_system
         self._lock_file = paths.binaries_dir() / ".lock"
+        # name -> human-readable provenance, filled by ensure().
+        self.sources: dict[str, str] = {}
 
     # -- public API ---------------------------------------------------------- #
 
@@ -139,6 +158,48 @@ class BinaryManager:
             out[name] = self.ensure(name, progress_cb=progress_cb, force_check=force_check)
         return out
 
+    def ensure_js_runtime(
+        self,
+        progress_cb: ProgressCb | None = None,
+    ) -> Path | None:
+        """
+        Make sure yt-dlp can find a Deno JavaScript runtime.
+
+        YouTube extraction has been deprecated without an external JS runtime
+        since yt-dlp 2025.11.12 — downloads still work but with fewer formats,
+        and support is expected to disappear entirely eventually. Strategy:
+
+          1. Use a system Deno if one verifies (nothing to download).
+          2. Otherwise provision a managed copy (checksum-verified).
+          3. On any failure, return None — downloads still work, degraded.
+
+        Returns the path to the deno executable, or None.
+        """
+        if self.prefer_system:
+            try:
+                system = find_js_runtime()
+            except Exception as exc:  # noqa: BLE001
+                log.warning("System Deno discovery errored: %s", exc)
+                system = None
+            if system is not None:
+                self.sources["deno"] = (
+                    f"system {system.version} ({system.source}): {system.path}"
+                )
+                return system.path
+        try:
+            path = self.ensure("deno", progress_cb=progress_cb)
+        except BinaryError as exc:
+            log.warning("Deno provisioning failed (%s); YouTube downloads will "
+                        "work with limited format availability.", exc)
+            return None
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Unexpected Deno provisioning error: %s", exc)
+            return None
+        # ensure() records "managed" in sources only for names in resolvers;
+        # record it here so the UI can report provenance.
+        self.sources["deno"] = f"managed {self.installed_version('deno') or 'latest'}"
+        return path
+
     def ensure(
         self,
         name: str,
@@ -146,28 +207,82 @@ class BinaryManager:
         force_check: bool = True,
     ) -> Path:
         resolver = self.resolvers.get(name)
+        if resolver is None and name == "deno":
+            resolver = self.deno_resolver
         if resolver is None:
             raise BinaryError(f"No resolver registered for {name}")
 
-        if force_check or self.installed_version(name) is None:
-            resolved = resolver.resolve()
-        else:
-            resolved = self._installed_as_resolved(name)
-            if resolved is None:
+        # 1) Prefer a verified binary already present on the system.
+        if self.prefer_system:
+            system = self._find_system(name)
+            if system is not None:
+                self.sources[name] = (
+                    f"system {system.version} ({system.source}): {system.path}"
+                )
+                return system.path
+
+        # 2) Otherwise use the managed download flow.
+        installed = self._installed_as_resolved(name)
+
+        if force_check or installed is None:
+            try:
                 resolved = resolver.resolve()
+            except Exception as exc:  # noqa: BLE001
+                # Rate limits, offline, upstream outages: if a working copy is
+                # already installed, use it instead of failing setup.
+                if installed is not None:
+                    log.warning(
+                        "Could not check for %s updates (%s); using installed version %s.",
+                        name, exc, installed.version,
+                    )
+                    resolved = installed
+                else:
+                    raise BinaryError(self._friendly_resolve_error(name, exc)) from exc
+        else:
+            resolved = installed
 
         install_dir = paths.binaries_dir() / name / resolved.version
         current_file = paths.binaries_dir() / name / "current.json"
 
         if self.installed_version(name) == resolved.version and self._valid(install_dir, resolved):
+            self.sources[name] = f"managed {resolved.version}"
             return install_dir / resolved.executables[0]
 
         with self._lock():
             if self.installed_version(name) == resolved.version and self._valid(install_dir, resolved):
+                self.sources[name] = f"managed {resolved.version}"
                 return install_dir / resolved.executables[0]
             self._install(name, resolved, install_dir, current_file, progress_cb)
 
+        self.sources[name] = f"managed {resolved.version}"
         return install_dir / resolved.executables[0]
+
+    # -- system binary discovery ---------------------------------------------
+
+    def _find_system(self, name: str) -> SystemBinary | None:
+        """Verify and return a system-installed binary for `name`, or None."""
+        try:
+            if name == "yt-dlp":
+                return find_yt_dlp()
+            if name == "ffmpeg":
+                found = find_ffmpeg()
+                return found[0] if found else None
+            if name == "deno":
+                return find_js_runtime()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("System %s discovery errored: %s", name, exc)
+        return None
+
+    @staticmethod
+    def _friendly_resolve_error(name: str, exc: Exception) -> str:
+        text = str(exc)
+        if "rate limit" in text.lower() or "HTTP 403" in text or "HTTP 429" in text:
+            return (
+                f"The server that hosts {name} is rate-limiting requests from "
+                "your network (HTTP 403/429). This usually clears within an "
+                "hour — press Retry, or connect from a different network."
+            )
+        return f"Could not download {name}: {exc}"
 
     def installed_version(self, name: str) -> str | None:
         cur = paths.binaries_dir() / name / "current.json"
