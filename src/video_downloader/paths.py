@@ -1,19 +1,35 @@
 from __future__ import annotations
 
+import os
 import shutil
+import sys
 import time
 from pathlib import Path
 
-from platformdirs import user_data_dir, user_downloads_dir
+from platformdirs import user_downloads_dir
 
 APP_NAME = "VideoDownloader"
+# Kept for reference only; data_dir() is author-independent (top-level folder,
+# like VideoConverter) so app data never mixes with Briefcase stub folders.
 APP_AUTHOR = "Th3-A6add0n"
 
 TEMP_PREFIX = "vdl-"
 
 
 def data_dir() -> Path:
-    p = Path(user_data_dir(APP_NAME, APP_AUTHOR))
+    """App data directory, independent of any author folder:
+
+    - Windows: ``%LOCALAPPDATA%\\VideoDownloader``
+    - macOS:   ``~/Library/Application Support/VideoDownloader``
+    - Linux:   ``$XDG_DATA_HOME/VideoDownloader`` or ``~/.local/share/VideoDownloader``
+    """
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+    p = base / APP_NAME
     p.mkdir(parents=True, exist_ok=True)
     return p
 

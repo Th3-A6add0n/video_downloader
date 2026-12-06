@@ -93,7 +93,7 @@ The `cookies.txt` file is read locally and never uploaded anywhere.
 
 `<user data dir>` is the standard per-OS location:
 
-- Windows: `%LOCALAPPDATA%\Th3-A6add0n\VideoDownloader`
+- Windows: `%LOCALAPPDATA%\VideoDownloader`
 - macOS: `~/Library/Application Support/VideoDownloader`
 - Linux: `~/.local/share/VideoDownloader`
 
